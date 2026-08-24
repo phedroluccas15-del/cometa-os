@@ -15,8 +15,8 @@
    (Project Settings › API). Enquanto ficar em branco, o sistema
    funciona salvando só no próprio aparelho.
    ========================================================== */
-const SUPABASE_URL = 'https://zubtdcngtqrhgenrcgdc.supabase.co';
-const SUPABASE_KEY = 'sb_publishable_BmuL1rAHHG8NgSw2s6_yGw_BR8mlpt3';
+const SUPABASE_URL = '';
+const SUPABASE_KEY = '';
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -324,6 +324,15 @@ h1,h2,h3{font-family:'Bricolage Grotesque',sans-serif;letter-spacing:-.025em;mar
       <div id="fin-dias"></div>
     </section>
 
+    <!-- EQUIPE -->
+    <section class="tela" id="t-equipe">
+      <div class="cabeca">
+        <div><h2>Equipe</h2><p>Quem entra no sistema e o que cada um pode fazer</p></div>
+        <button class="mini" id="b-novo-user">+ Novo acesso</button>
+      </div>
+      <div id="lista-equipe"></div>
+    </section>
+
     <!-- AJUSTES -->
     <section class="tela" id="t-ajustes">
       <div class="cabeca"><div><h2>Ajustes</h2><p>Equipe, serviços e cópia de segurança</p></div></div>
@@ -354,6 +363,10 @@ h1,h2,h3{font-family:'Bricolage Grotesque',sans-serif;letter-spacing:-.025em;mar
     <div class="campo"><label for="p-senha">Senha</label><input id="p-senha" type="password" autocomplete="current-password"></div>
     <button class="btn" id="p-entrar">Entrar</button>
     <div class="erro" id="p-erro"></div>
+    <div id="p-bloqueado" style="display:none">
+      <p style="font-size:14px;color:var(--suave);margin:14px 0">Sua conta existe, mas ainda não tem acesso liberado. Peça para o administrador liberar você em <b>Equipe</b>.</p>
+      <button class="btn sec" id="p-sair">Sair</button>
+    </div>
   </div>
 </div>
 <div class="sync" id="sync"><i></i><span id="sync-txt">salvo</span></div>
@@ -421,6 +434,21 @@ function ouvirNuvem(){
 let dados={clientes:[],atividades:[],pagamentos:{},equipe:['Você'],servicos:['Captação','Tráfego pago','Edição de vídeo','Postagem','Stories','Reunião','Relatório','Criativo']};
 let telaAtual='geral',clienteAberto=null,filtro='todos',fila=[],timerAviso=null;
 
+/* ============ PERFIL E PERMISSÕES ============ */
+const PERMISSOES=[
+  ['lancar','Lançar atividades'],
+  ['concluir','Dar OK em atividades'],
+  ['excluir_atividade','Excluir atividades'],
+  ['editar_clientes','Cadastrar e editar clientes'],
+  ['ver_financeiro','Ver o financeiro'],
+  ['editar_financeiro','Marcar mensalidade como recebida'],
+  ['ajustes','Acessar ajustes e backup']
+];
+let perfil={nome:'Você',papel:'admin',permissoes:{},ativo:true};
+const ehAdmin=()=>perfil.papel==='admin';
+const pode=k=>ehAdmin()||perfil.permissoes?.[k]===true;
+function esconder(id,mostrar){const el=document.getElementById(id);if(el)el.style.display=mostrar?'':'none'}
+
 /* ============ DATAS ============ */
 const isoDe=d=>new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
 const hojeISO=()=>isoDe(new Date());
@@ -458,15 +486,24 @@ function fecharModal(){document.getElementById('fundo').classList.remove('ver')}
 document.getElementById('fundo').onclick=e=>{if(e.target.id==='fundo')fecharModal()};
 
 /* ============ NAVEGAÇÃO ============ */
-const TELAS=[['geral','Visão geral'],['clientes','Clientes'],['agenda','Agenda'],['lancar','Lançar'],['financeiro','Financeiro'],['ajustes','Ajustes']];
+const TELAS=[['geral','Visão geral'],['clientes','Clientes'],['agenda','Agenda'],['lancar','Lançar'],['financeiro','Financeiro'],['equipe','Equipe'],['ajustes','Ajustes']];
+function telasVisiveis(){
+  return TELAS.filter(([k])=>{
+    if(k==='lancar')return pode('lancar');
+    if(k==='financeiro')return pode('ver_financeiro');
+    if(k==='equipe')return ehAdmin()&&naNuvem;
+    if(k==='ajustes')return pode('ajustes');
+    return true;
+  });
+}
 function montarNav(){
-  const n=todasAbertas().length;
-  document.getElementById('nav').innerHTML=TELAS.map(([k,r])=>
+  const n=todasAbertas().length,visiveis=telasVisiveis();
+  document.getElementById('nav').innerHTML=visiveis.map(([k,r])=>
     `<button data-t="${k}" aria-current="${k===telaAtual}">${r}${k==='geral'?`<span class="pip">${n}</span>`:''}</button>`).join('');
-  document.getElementById('barra').innerHTML=TELAS.map(([k,r])=>
+  document.getElementById('barra').innerHTML=visiveis.map(([k,r])=>
     `<button data-t="${k}" aria-current="${k===telaAtual||(telaAtual==='ficha'&&k==='clientes')}">${r==='Visão geral'?'Geral':r}</button>`).join('');
   document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>ir(b.dataset.t));
-  document.getElementById('rodape').textContent=dados.clientes.length+' clientes · '+n+' em aberto';
+  document.getElementById('rodape').textContent=perfil.nome+' · '+(ehAdmin()?'administrador':'operador');
 }
 function ir(t){
   telaAtual=t;
@@ -476,6 +513,7 @@ function ir(t){
   if(t==='clientes')pintarClientes();
   if(t==='agenda')pintarAgenda();
   if(t==='lancar')montarLancar();
+  if(t==='equipe')pintarEquipe();
   if(t==='financeiro')pintarFinanceiro();
   if(t==='ajustes')montarAjustes();
   montarNav();window.scrollTo(0,0);
@@ -495,8 +533,8 @@ function linha(a,mostrarCliente){
         ${a.obs?`<span>${esc(a.obs)}</span>`:''}
       </div>
     </div>
-    <button class="mini perigo" data-del="${a.id}">excluir</button>
-    <button class="ok" data-ok="${a.id}">OK</button>
+    ${pode('excluir_atividade')?`<button class="mini perigo" data-del="${a.id}">excluir</button>`:''}
+    ${pode('concluir')?`<button class="ok" data-ok="${a.id}">OK</button>`:''}
   </div>`;
 }
 function ligarLinhas(raiz){
@@ -517,6 +555,7 @@ function bloco(lista,alvo,vazio,mostrarCliente){
 async function darOk(aid,botao){
   const a=dados.atividades.find(x=>x.id===aid);
   a.feitaEm=Date.now();
+  a.feitaPor=perfil.nome;
   let nova=null;
   if(a.recorrencia){
     nova={id:uid(),clienteId:a.clienteId,titulo:a.titulo,obs:a.obs,prioridade:a.prioridade,
@@ -564,7 +603,7 @@ function pintarGeral(){
   const el=document.getElementById('bl-recentes');
   el.innerHTML=rec.length?`<div class="painel">${rec.map(a=>`<div class="item"><div class="corpo">
       <div class="tit"><span class="dono">${esc(nomeCli(a.clienteId))}</span> · ${esc(a.titulo)}</div>
-      <div class="sub"><span class="tag">${curta(a.feitaEm)}</span>${a.responsavel?`<span>${esc(a.responsavel)}</span>`:''}</div>
+      <div class="sub"><span class="tag">${curta(a.feitaEm)}</span>${a.feitaPor?`<span>${esc(a.feitaPor)}</span>`:''}</div>
     </div></div>`).join('')}</div>`:`<div class="nada"><b>Nada entregue ainda</b>O que você marcar como OK aparece aqui.</div>`;
 }
 
@@ -636,7 +675,7 @@ function abrirFicha(cid){
 
   document.getElementById('f-hist').innerHTML=f.length?f.map(a=>`
     <div class="lt"><div style="font-size:14.5px">${esc(a.titulo)}</div>
-      <div class="q">Feito em ${curta(a.feitaEm)}${a.responsavel?' · '+esc(a.responsavel):''}
+      <div class="q">Feito em ${curta(a.feitaEm)}${a.feitaPor?' por '+esc(a.feitaPor):(a.responsavel?' · '+esc(a.responsavel):'')}
       <button class="mini" style="border:none;padding:2px 6px;color:var(--cometa)" data-volta="${a.id}">reabrir</button></div></div>`).join('')
     :`<div class="nada" style="margin-left:-22px">Ainda sem histórico.</div>`;
   document.getElementById('f-hist').querySelectorAll('[data-volta]').forEach(b=>b.onclick=async()=>{
@@ -834,8 +873,8 @@ function pintarFinanceiro(){
         <div class="sub"><span class="tag ${p?'rec':(atrasado?'atraso':'')}">${p?'pago':(atrasado?'em atraso':'a vencer')}</span>
           <span class="mono">${reais(c.mensalidade)}</span><span>dia ${esc(c.diaVenc||'—')}</span></div>
       </div>
-      ${p?'':`<button class="mini" data-cobrar="${c.id}">cobrar</button>`}
-      <button class="${p?'mini':'ok'}" data-pg="${c.id}">${p?'desfazer':'recebi'}</button>
+      ${p||!pode('editar_financeiro')?'':`<button class="mini" data-cobrar="${c.id}">cobrar</button>`}
+      ${pode('editar_financeiro')?`<button class="${p?'mini':'ok'}" data-pg="${c.id}">${p?'desfazer':'recebi'}</button>`:''}
     </div>`;
   };
   const el=document.getElementById('fin-vencidos');
@@ -853,6 +892,108 @@ function pintarFinanceiro(){
   document.querySelectorAll('[data-pg]').forEach(b=>b.onclick=()=>alternarPg(b.dataset.pg));
   document.querySelectorAll('[data-cobrar]').forEach(b=>b.onclick=()=>cobrarZap(b.dataset.cobrar));
 }
+
+/* ============ EQUIPE ============ */
+let equipe=[];
+async function carregarEquipe(){
+  if(!naNuvem)return[];
+  const {data,error}=await sb.from('perfis').select('*').order('nome');
+  if(error){console.error(error);return[]}
+  return data||[];
+}
+async function pintarEquipe(){
+  const alvo=document.getElementById('lista-equipe');
+  alvo.innerHTML='<div class="nada">Carregando…</div>';
+  equipe=await carregarEquipe();
+  if(!equipe.length){alvo.innerHTML='<div class="nada"><b>Ninguém cadastrado</b>Crie o primeiro acesso.</div>';return}
+  alvo.innerHTML=`<div class="painel">${equipe.map(p=>{
+    const qtas=p.papel==='admin'?'acesso total':Object.values(p.permissoes||{}).filter(Boolean).length+' permissões';
+    return `<div class="item">
+      <div class="corpo">
+        <div class="tit">${esc(p.nome||p.email)} ${p.id===perfil.id?'<span class="tag">você</span>':''}</div>
+        <div class="sub">
+          <span class="tag ${p.papel==='admin'?'alta':''}">${p.papel==='admin'?'administrador':'operador'}</span>
+          ${p.ativo?'':'<span class="tag atraso">desativado</span>'}
+          <span>${esc(p.email||'')}</span><span>${qtas}</span>
+        </div>
+      </div>
+      <button class="mini" data-edit-user="${p.id}">editar</button>
+    </div>`}).join('')}</div>`;
+  alvo.querySelectorAll('[data-edit-user]').forEach(b=>b.onclick=()=>formUsuario(equipe.find(x=>x.id===b.dataset.editUser)));
+}
+
+function caixasPermissao(perm,papel){
+  return `<div id="cx-perms" style="${papel==='admin'?'opacity:.4;pointer-events:none':''}">
+    ${PERMISSOES.map(([k,r])=>`<label style="display:flex;gap:9px;align-items:center;padding:7px 0;font-size:14px;font-weight:400">
+      <input type="checkbox" data-perm="${k}" ${perm?.[k]?'checked':''} style="width:auto"> ${r}</label>`).join('')}
+  </div>`;
+}
+function lerPermissoes(){
+  const o={};document.querySelectorAll('[data-perm]').forEach(c=>o[c.dataset.perm]=c.checked);return o;
+}
+
+function formUsuario(p){
+  const novo=!p;p=p||{papel:'operador',permissoes:{lancar:true,concluir:true},ativo:true};
+  abrirModal(`<h3>${novo?'Novo acesso':'Editar acesso'}</h3>
+    <div class="campo"><label>Nome</label><input id="u-nome" value="${esc(p.nome||'')}"></div>
+    <div class="campo"><label>E-mail</label><input id="u-email" type="email" value="${esc(p.email||'')}" ${novo?'':'disabled'}></div>
+    ${novo?`<div class="campo"><label>Senha provisória</label><input id="u-senha" type="text" placeholder="mínimo 6 caracteres"></div>`:''}
+    <div class="campo"><label>Papel</label><select id="u-papel">
+      <option value="operador" ${p.papel!=='admin'?'selected':''}>Operador</option>
+      <option value="admin" ${p.papel==='admin'?'selected':''}>Administrador (acesso total)</option>
+    </select></div>
+    <div class="campo"><label>Pode fazer</label>${caixasPermissao(p.permissoes,p.papel)}</div>
+    ${novo?'':`<div class="campo"><label>Situação</label><select id="u-ativo">
+      <option value="1" ${p.ativo?'selected':''}>Ativo</option>
+      <option value="0" ${p.ativo?'':'selected'}>Bloqueado</option></select></div>`}
+    <button class="btn" id="u-salvar">${novo?'Criar acesso':'Salvar'}</button>
+    ${novo||p.id===perfil.id?'':`<button class="btn sec" style="margin-top:8px" id="u-remover">Remover acesso</button>`}
+    <button class="btn sec" style="margin-top:8px" onclick="fecharModal()">Cancelar</button>`);
+
+  document.getElementById('u-papel').onchange=e=>{
+    const cx=document.getElementById('cx-perms');
+    const admin=e.target.value==='admin';
+    cx.style.opacity=admin?.4:1;cx.style.pointerEvents=admin?'none':'auto';
+  };
+
+  document.getElementById('u-salvar').onclick=async()=>{
+    const nome=document.getElementById('u-nome').value.trim();
+    const papel=document.getElementById('u-papel').value;
+    const permissoes=papel==='admin'?{}:lerPermissoes();
+    if(!nome)return aviso('Escreva o nome');
+    const bt=document.getElementById('u-salvar');bt.disabled=true;bt.textContent='Salvando…';
+
+    if(novo){
+      const email=document.getElementById('u-email').value.trim();
+      const senha=document.getElementById('u-senha').value;
+      if(!email||senha.length<6){bt.disabled=false;bt.textContent='Criar acesso';return aviso('E-mail e senha de 6+ caracteres')}
+      /* cliente separado para não derrubar a sessão de quem está criando */
+      const aux=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,
+        {auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
+      const {data,error}=await aux.auth.signUp({email,password:senha});
+      if(error||!data.user){bt.disabled=false;bt.textContent='Criar acesso';return aviso('Não deu: '+(error?.message||'erro ao criar'))}
+      const {error:e2}=await sb.from('perfis').insert({id:data.user.id,nome,email,papel,permissoes,ativo:true});
+      if(e2){bt.disabled=false;bt.textContent='Criar acesso';return aviso('Usuário criado, mas o perfil falhou: '+e2.message)}
+      fecharModal();pintarEquipe();
+      aviso(data.session?'Acesso criado':'Acesso criado — confirme o e-mail no Supabase se o login não passar');
+    }else{
+      const {error}=await sb.from('perfis').update({nome,papel,permissoes,
+        ativo:document.getElementById('u-ativo').value==='1'}).eq('id',p.id);
+      bt.disabled=false;bt.textContent='Salvar';
+      if(error)return aviso('Erro: '+error.message);
+      fecharModal();pintarEquipe();aviso('Acesso atualizado');
+    }
+  };
+
+  const rem=document.getElementById('u-remover');
+  if(rem)rem.onclick=async()=>{
+    if(!confirm('Remover o acesso de '+(p.nome||p.email)+'? Ele não vai mais conseguir entrar.'))return;
+    const {error}=await sb.from('perfis').delete().eq('id',p.id);
+    if(error)return aviso('Erro: '+error.message);
+    fecharModal();pintarEquipe();aviso('Acesso removido');
+  };
+}
+document.getElementById('b-novo-user').onclick=()=>formUsuario();
 
 /* ============ AJUSTES ============ */
 function montarAjustes(){
@@ -898,6 +1039,7 @@ async function entrar(){
   const {error}=await sb.auth.signInWithPassword({email,password:senha});
   bt.textContent='Entrar';bt.disabled=false;
   if(error){erro.textContent='E-mail ou senha incorretos.';return}
+  if(!await carregarPerfil()){mostrarBloqueio();return}
   document.getElementById('porta').classList.remove('ver');
   await abrirSistema();
 }
@@ -907,6 +1049,22 @@ document.getElementById('p-senha').onkeydown=e=>{if(e.key==='Enter')entrar()};
 async function sair(){
   if(sb)await sb.auth.signOut();
   location.reload();
+}
+
+async function carregarPerfil(){
+  if(!naNuvem){perfil={id:'local',nome:'Você',papel:'admin',permissoes:{},ativo:true};return true}
+  const {data:{user}}=await sb.auth.getUser();
+  if(!user)return false;
+  const {data,error}=await sb.from('perfis').select('*').eq('id',user.id).maybeSingle();
+  if(error)console.error(error);
+  if(!data||!data.ativo)return false;
+  perfil={...data,permissoes:data.permissoes||{}};
+  return true;
+}
+function aplicarPermissoes(){
+  esconder('b-novo-cli',pode('editar_clientes'));
+  esconder('b-edit-cli',pode('editar_clientes'));
+  esconder('b-add-cli',pode('lancar'));
 }
 
 async function abrirSistema(){
@@ -924,15 +1082,26 @@ async function abrirSistema(){
     await gravar(dados);
   }
   ouvirNuvem();
+  aplicarPermissoes();
   ir('geral');
   if(!naNuvem)sinal('local','só neste aparelho');
 }
+
+function mostrarBloqueio(){
+  document.getElementById('porta').classList.add('ver');
+  document.getElementById('p-erro').textContent='';
+  ['p-email','p-senha','p-entrar'].forEach(i=>document.getElementById(i).style.display='none');
+  document.querySelectorAll('.porta-card .campo').forEach(c=>c.style.display='none');
+  document.getElementById('p-bloqueado').style.display='block';
+}
+document.getElementById('p-sair').onclick=sair;
 
 (async function(){
   if(naNuvem){
     const {data}=await sb.auth.getSession();
     if(!data.session){document.getElementById('porta').classList.add('ver');return}
-  }
+    if(!await carregarPerfil()){mostrarBloqueio();return}
+  }else{await carregarPerfil()}
   await abrirSistema();
 })();
 
