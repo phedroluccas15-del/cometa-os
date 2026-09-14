@@ -65,6 +65,7 @@ h1,h2,h3{font-family:'Bricolage Grotesque',sans-serif;letter-spacing:-.025em;mar
 .nav button:hover{background:rgba(255,255,255,.06);color:#fff}
 .nav button[aria-current="true"]{background:var(--cometa);color:#fff}
 .nav .pip{font-family:'IBM Plex Mono',monospace;font-size:11px;background:rgba(255,255,255,.16);border-radius:99px;padding:1px 7px}
+.pip.alerta{background:var(--atraso)!important;color:#fff!important}
 .lateral .rodape{margin-top:auto;padding:0 8px;font-size:11px;color:#6C74A8;font-family:'IBM Plex Mono',monospace}
 
 .conteudo{flex:1;min-width:0;padding:26px 30px 40px;max-width:1180px}
@@ -86,6 +87,7 @@ h1,h2,h3{font-family:'Bricolage Grotesque',sans-serif;letter-spacing:-.025em;mar
   }
   .barra::-webkit-scrollbar{display:none}
   .barra button{flex:0 0 auto;min-width:64px;padding:8px 9px;border-radius:10px;font-size:10.5px;font-weight:600;color:var(--suave);text-align:center;letter-spacing:-.01em}
+  .barra .pip{font-family:'IBM Plex Mono',monospace;font-size:9.5px;background:#EEF0F9;color:var(--suave);border-radius:99px;padding:1px 6px;margin-left:3px}
   .barra button[aria-current="true"]{background:var(--noite);color:#fff}
   .topo-mob{display:flex;align-items:center;gap:9px;margin-bottom:14px}
   .topo-mob h1{font-size:17px;font-weight:800}
@@ -353,6 +355,12 @@ h1,h2,h3{font-family:'Bricolage Grotesque',sans-serif;letter-spacing:-.025em;mar
       <div id="lista-equipe"></div>
     </section>
 
+    <!-- HISTÓRICO -->
+    <section class="tela" id="t-historico">
+      <div class="cabeca"><div><h2>Histórico</h2><p>Quem fez o quê, mais recente primeiro</p></div></div>
+      <div id="lista-log"></div>
+    </section>
+
     <!-- AJUSTES -->
     <section class="tela" id="t-ajustes">
       <div class="cabeca"><div><h2>Ajustes</h2><p>Equipe, serviços e cópia de segurança</p></div></div>
@@ -451,7 +459,7 @@ function ouvirNuvem(){
     }).subscribe();
 }
 
-let dados={clientes:[],atividades:[],compromissos:[],pagamentos:{},equipe:['Você'],servicos:['Captação','Tráfego pago','Edição de vídeo','Postagem','Stories','Reunião','Relatório','Criativo']};
+let dados={clientes:[],atividades:[],compromissos:[],pagamentos:{},log:[],equipe:['Você'],servicos:['Captação','Tráfego pago','Edição de vídeo','Postagem','Stories','Reunião','Relatório','Criativo']};
 let telaAtual='geral',clienteAberto=null,filtro='todos',fila=[],timerAviso=null;
 
 /* ============ PERFIL E PERMISSÕES ============ */
@@ -492,6 +500,11 @@ function somaDias(iso,n){const d=new Date((iso||hojeISO())+'T00:00');d.setDate(d
 /* ============ BASE ============ */
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+function registrar(acao,detalhe){
+  dados.log=dados.log||[];
+  dados.log.unshift({ts:Date.now(),quem:perfil.nome,acao,detalhe:detalhe||''});
+  if(dados.log.length>300)dados.log.length=300;
+}
 const cliDe=i=>dados.clientes.find(c=>c.id===i)||{nome:'—'};
 const nomeCli=i=>cliDe(i).nome;
 const abertas=i=>dados.atividades.filter(a=>a.clienteId===i&&!a.feitaEm).sort((x,y)=>((x.data||'9999')+x.titulo)<((y.data||'9999')+y.titulo)?-1:1);
@@ -511,7 +524,7 @@ function fecharModal(){document.getElementById('fundo').classList.remove('ver')}
 document.getElementById('fundo').onclick=e=>{if(e.target.id==='fundo')fecharModal()};
 
 /* ============ NAVEGAÇÃO ============ */
-const TELAS=[['geral','Visão geral'],['minhas','Minhas'],['clientes','Clientes'],['externa','Externa'],['agenda','Agenda'],['lancar','Lançar'],['financeiro','Financeiro'],['equipe','Equipe'],['ajustes','Ajustes']];
+const TELAS=[['geral','Visão geral'],['minhas','Minhas'],['clientes','Clientes'],['externa','Externa'],['agenda','Agenda'],['lancar','Lançar'],['financeiro','Financeiro'],['equipe','Equipe'],['historico','Histórico'],['ajustes','Ajustes']];
 function telasVisiveis(){
   return TELAS.filter(([k])=>{
     if(k==='geral')return pode('ver_geral');
@@ -522,16 +535,25 @@ function telasVisiveis(){
     if(k==='lancar')return pode('lancar');
     if(k==='financeiro')return pode('ver_financeiro');
     if(k==='equipe')return ehAdmin()&&naNuvem;
+    if(k==='historico')return ehAdmin();
     if(k==='ajustes')return pode('ajustes');
     return true;
   });
 }
 function montarNav(){
-  const n=todasAbertas().length,visiveis=telasVisiveis();
+  const ab=todasAbertas(),n=ab.length,visiveis=telasVisiveis();
+  const atrasoTotal=ab.filter(a=>a.data&&diasAte(a.data)<0).length+compAbertos().filter(c=>c.data&&diasAte(c.data)<0).length;
+  const atrasoMeu=ab.filter(a=>a.data&&diasAte(a.data)<0&&a.responsavel===perfil.nome).length
+    +compAbertos().filter(c=>c.data&&diasAte(c.data)<0&&c.responsavel===perfil.nome).length;
+  const pip=k=>{
+    if(k==='geral')return atrasoTotal?`<span class="pip alerta">${atrasoTotal}</span>`:(n?`<span class="pip">${n}</span>`:'');
+    if(k==='minhas')return atrasoMeu?`<span class="pip alerta">${atrasoMeu}</span>`:'';
+    return '';
+  };
   document.getElementById('nav').innerHTML=visiveis.map(([k,r])=>
-    `<button data-t="${k}" aria-current="${k===telaAtual}">${r}${k==='geral'?`<span class="pip">${n}</span>`:''}</button>`).join('');
+    `<button data-t="${k}" aria-current="${k===telaAtual}">${r}${pip(k)}</button>`).join('');
   document.getElementById('barra').innerHTML=visiveis.map(([k,r])=>
-    `<button data-t="${k}" aria-current="${k===telaAtual||(telaAtual==='ficha'&&k==='clientes')}">${r==='Visão geral'?'Geral':r}</button>`).join('');
+    `<button data-t="${k}" aria-current="${k===telaAtual||(telaAtual==='ficha'&&k==='clientes')}">${r==='Visão geral'?'Geral':r}${pip(k)}</button>`).join('');
   document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>ir(b.dataset.t));
   document.getElementById('rodape').textContent=perfil.nome+' · '+(ehAdmin()?'administrador':'operador');
 }
@@ -547,6 +569,7 @@ function ir(t){
   if(t==='externa')pintarExterna();
   if(t==='equipe')pintarEquipe();
   if(t==='financeiro')pintarFinanceiro();
+  if(t==='historico')pintarHistorico();
   if(t==='ajustes')montarAjustes();
   montarNav();window.scrollTo(0,0);
 }
@@ -565,18 +588,59 @@ function linha(a,mostrarCliente){
         ${a.obs?`<span>${esc(a.obs)}</span>`:''}
       </div>
     </div>
+    ${pode('lancar')?`<button class="mini" data-edit-ativ="${a.id}">editar</button>`:''}
     ${pode('excluir_atividade')?`<button class="mini perigo" data-del="${a.id}">excluir</button>`:''}
     ${pode('concluir')?`<button class="ok" data-ok="${a.id}">OK</button>`:''}
   </div>`;
 }
 function ligarLinhas(raiz){
   raiz.querySelectorAll('[data-ok]').forEach(b=>b.onclick=()=>darOk(b.dataset.ok,b));
+  raiz.querySelectorAll('[data-edit-ativ]').forEach(b=>b.onclick=()=>
+    formAtividade(dados.atividades.find(x=>x.id===b.dataset.editAtiv)));
   raiz.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{
     const a=dados.atividades.find(x=>x.id===b.dataset.del);
     dados.atividades=dados.atividades.filter(x=>x.id!==b.dataset.del);
+    registrar('Excluiu atividade',nomeCli(a.clienteId)+' — '+a.titulo);
     await gravar(dados);redesenhar();
     aviso('Atividade excluída',async()=>{dados.atividades.push(a);await gravar(dados);redesenhar()});
   });
+}
+function formAtividade(a){
+  abrirModal(`<h3>Editar atividade</h3>
+    <div class="campo"><label>Cliente</label><div style="font-weight:600;padding:2px 0">${esc(nomeCli(a.clienteId))}</div></div>
+    <div class="campo"><label for="e-tit">Serviço</label><input id="e-tit" value="${esc(a.titulo)}"></div>
+    <div class="dupla">
+      <div class="campo"><label for="e-data">Data</label><input type="date" id="e-data" value="${esc(a.data||'')}"></div>
+      <div class="campo"><label for="e-prio">Prioridade</label><select id="e-prio">
+        <option value="normal" ${a.prioridade!=='alta'?'selected':''}>Normal</option>
+        <option value="alta" ${a.prioridade==='alta'?'selected':''}>Alta</option></select></div>
+    </div>
+    <div class="dupla">
+      <div class="campo"><label for="e-resp">Responsável</label><select id="e-resp">
+        <option value="">—</option>
+        ${dados.equipe.map(p=>`<option ${a.responsavel===p?'selected':''}>${esc(p)}</option>`).join('')}</select></div>
+      <div class="campo"><label for="e-rec">Repetir</label><select id="e-rec">
+        <option value="" ${!a.recorrencia?'selected':''}>Não repete</option>
+        <option value="1" ${a.recorrencia==='1'?'selected':''}>Todo dia</option>
+        <option value="7" ${a.recorrencia==='7'?'selected':''}>Toda semana</option>
+        <option value="14" ${a.recorrencia==='14'?'selected':''}>A cada 15 dias</option>
+        <option value="30" ${a.recorrencia==='30'?'selected':''}>Todo mês</option>
+      </select></div>
+    </div>
+    <div class="campo"><label for="e-obs">Observação</label><textarea id="e-obs">${esc(a.obs||'')}</textarea></div>
+    <button class="btn" id="e-salvar">Salvar</button>
+    <button class="btn sec" style="margin-top:8px" onclick="fecharModal()">Cancelar</button>`);
+  document.getElementById('e-salvar').onclick=async()=>{
+    const tit=document.getElementById('e-tit').value.trim();
+    if(!tit)return aviso('Escreva o serviço');
+    a.titulo=tit;a.data=document.getElementById('e-data').value||null;
+    a.prioridade=document.getElementById('e-prio').value;
+    a.responsavel=document.getElementById('e-resp').value;
+    a.recorrencia=document.getElementById('e-rec').value||null;
+    a.obs=document.getElementById('e-obs').value.trim();
+    registrar('Editou atividade',nomeCli(a.clienteId)+' — '+a.titulo);
+    await gravar(dados);fecharModal();redesenhar();aviso('Atividade atualizada');
+  };
 }
 function bloco(lista,alvo,vazio,mostrarCliente){
   const el=document.getElementById(alvo);
@@ -595,6 +659,7 @@ async function darOk(aid,botao){
       data:somaDias(a.data||hojeISO(),Number(a.recorrencia)),criadoEm:Date.now(),feitaEm:null};
     dados.atividades.push(nova);
   }
+  registrar('Concluiu atividade',nomeCli(a.clienteId)+' — '+a.titulo);
   await gravar(dados);
   const item=botao.closest('.item');
   if(item){item.classList.add('saindo');setTimeout(redesenhar,420)}else redesenhar();
@@ -726,7 +791,9 @@ function abrirFicha(cid){
       <button class="mini" style="border:none;padding:2px 6px;color:var(--cometa)" data-volta="${a.id}">reabrir</button></div></div>`).join('')
     :`<div class="nada" style="margin-left:-22px">Ainda sem histórico.</div>`;
   document.getElementById('f-hist').querySelectorAll('[data-volta]').forEach(b=>b.onclick=async()=>{
-    dados.atividades.find(x=>x.id===b.dataset.volta).feitaEm=null;
+    const at=dados.atividades.find(x=>x.id===b.dataset.volta);
+    at.feitaEm=null;
+    registrar('Reabriu atividade',nomeCli(at.clienteId)+' — '+at.titulo);
     await gravar(dados);abrirFicha(cid);aviso('Atividade reaberta');
   });
   montarNav();window.scrollTo(0,0);
@@ -758,6 +825,14 @@ document.getElementById('b-zap').onclick=()=>{
 };
 
 /* --- Relatório do mês --- */
+function carregarJsPDF(){
+  return new Promise((res,rej)=>{
+    if(window.jspdf){res();return}
+    const s=document.createElement('script');
+    s.src='https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
+    s.onload=res;s.onerror=rej;document.head.appendChild(s);
+  });
+}
 document.getElementById('b-relat').onclick=()=>{
   const c=cliDe(clienteAberto);
   const f=fechadas(clienteAberto).filter(a=>isoDe(new Date(a.feitaEm)).slice(0,7)===mesAtual());
@@ -768,7 +843,30 @@ document.getElementById('b-relat').onclick=()=>{
     ${Object.keys(porTipo).length?`<div class="painel">${Object.entries(porTipo).sort((a,b)=>b[1]-a[1]).map(([t,n])=>
       `<div class="item"><div class="corpo"><div class="tit">${esc(t)}</div></div><span class="tag">${n}x</span></div>`).join('')}</div>`
       :`<div class="nada">Nenhuma entrega registrada neste mês.</div>`}
-    <button class="btn sec" style="margin-top:12px" onclick="fecharModal()">Fechar</button>`);
+    <button class="btn sec" style="margin-top:12px" id="b-relat-pdf">Baixar PDF</button>
+    <button class="btn sec" style="margin-top:8px" onclick="fecharModal()">Fechar</button>`);
+  document.getElementById('b-relat-pdf').onclick=async()=>{
+    const bt=document.getElementById('b-relat-pdf');bt.disabled=true;bt.textContent='Gerando…';
+    try{await carregarJsPDF()}catch(e){bt.disabled=false;bt.textContent='Baixar PDF';return aviso('Sem internet para gerar o PDF')}
+    const {jsPDF}=window.jspdf;
+    const doc=new jsPDF();
+    doc.setFont('helvetica','bold');doc.setFontSize(18);doc.setTextColor(75,59,228);
+    doc.text('Cometa Digital',14,20);
+    doc.setFontSize(13);doc.setFont('helvetica','normal');doc.setTextColor(22,27,61);
+    doc.text(c.nome+' — '+mes,14,30);
+    doc.setDrawColor(225,228,240);doc.line(14,35,196,35);
+    doc.setFontSize(11);
+    doc.text('Entregas no mês: '+f.length,14,46);
+    let y=57;
+    const linhas=Object.entries(porTipo).sort((a,b)=>b[1]-a[1]);
+    if(linhas.length){
+      linhas.forEach(([t,n])=>{doc.text('• '+t+' — '+n+'x',14,y);y+=8});
+    }else{doc.text('Nenhuma entrega registrada neste mês.',14,y);y+=8}
+    doc.setFontSize(9);doc.setTextColor(120,126,150);
+    doc.text('Gerado em '+new Date().toLocaleDateString('pt-BR')+' pelo Cometa OS',14,286);
+    doc.save('relatorio-'+c.nome.replace(/\s+/g,'-').toLowerCase()+'-'+mesAtual()+'.pdf');
+    bt.disabled=false;bt.textContent='Baixar PDF';
+  };
 };
 
 /* --- cadastro/edição de cliente --- */
@@ -797,6 +895,7 @@ function formCliente(c){
       status:document.getElementById('c-status').value};
     if(c.id)Object.assign(dados.clientes.find(x=>x.id===c.id),dadosCli);
     else dados.clientes.push({id:uid(),criadoEm:Date.now(),...dadosCli});
+    registrar(c.id?'Editou cliente':'Cadastrou cliente',nome);
     await gravar(dados);fecharModal();
     clienteAberto&&c.id?abrirFicha(c.id):ir('clientes');
     aviso(c.id?'Cadastro atualizado':'Cliente cadastrado');
@@ -805,6 +904,7 @@ function formCliente(c){
     if(!confirm('Excluir '+c.nome+' e todas as atividades?'))return;
     dados.clientes=dados.clientes.filter(x=>x.id!==c.id);
     dados.atividades=dados.atividades.filter(a=>a.clienteId!==c.id);
+    registrar('Excluiu cliente',c.nome);
     await gravar(dados);fecharModal();ir('clientes');aviso('Cliente excluído');
   };
 }
@@ -870,6 +970,7 @@ document.getElementById('b-salvar').onclick=async()=>{
   if(!fila.length)return aviso('Nada para salvar ainda');
   fila.forEach(f=>dados.atividades.push({id:uid(),...f,criadoEm:Date.now(),feitaEm:null}));
   const n=fila.length;fila=[];limpar();pintarFila();
+  registrar('Lançou atividades',n+' atividade'+(n>1?'s':''));
   await gravar(dados);aviso(n+' atividade'+(n>1?'s':'')+' lançada'+(n>1?'s':''));
   ir(pode('ver_geral')?'geral':'minhas');
 };
@@ -888,7 +989,8 @@ document.getElementById('b-mes-prox').onclick=()=>mudaMes(1);
 
 async function alternarPg(cid){
   const k=chavePg(cid,mesFin);
-  if(dados.pagamentos[k])delete dados.pagamentos[k];else dados.pagamentos[k]=Date.now();
+  if(dados.pagamentos[k]){delete dados.pagamentos[k];registrar('Desfez pagamento',cliDe(cid).nome+' — '+nomeMes(mesFin))}
+  else{dados.pagamentos[k]=Date.now();registrar('Marcou pagamento recebido',cliDe(cid).nome+' — '+nomeMes(mesFin))}
   await gravar(dados);pintarFinanceiro();
 }
 function cobrarZap(cid){
@@ -1022,7 +1124,9 @@ function formUsuario(p){
       if(error||!data.user){bt.disabled=false;bt.textContent='Criar acesso';return aviso('Não deu: '+(error?.message||'erro ao criar'))}
       const {error:e2}=await sb.from('perfis').insert({id:data.user.id,nome,email,papel,permissoes,ativo:true});
       if(e2){bt.disabled=false;bt.textContent='Criar acesso';return aviso('Usuário criado, mas o perfil falhou: '+e2.message)}
-      if(!dados.equipe.includes(nome)){dados.equipe.push(nome);await gravar(dados)}
+      if(!dados.equipe.includes(nome))dados.equipe.push(nome);
+      registrar('Criou acesso de equipe',nome);
+      await gravar(dados);
       fecharModal();pintarEquipe();
       aviso(data.session?'Acesso criado':'Acesso criado — confirme o e-mail no Supabase se o login não passar');
     }else{
@@ -1030,7 +1134,8 @@ function formUsuario(p){
         ativo:document.getElementById('u-ativo').value==='1'}).eq('id',p.id);
       bt.disabled=false;bt.textContent='Salvar';
       if(error)return aviso('Erro: '+error.message);
-      fecharModal();pintarEquipe();aviso('Acesso atualizado');
+      registrar('Editou acesso de equipe',nome);
+      await gravar(dados);fecharModal();pintarEquipe();aviso('Acesso atualizado');
     }
   };
 
@@ -1039,10 +1144,23 @@ function formUsuario(p){
     if(!confirm('Remover o acesso de '+(p.nome||p.email)+'? Ele não vai mais conseguir entrar.'))return;
     const {error}=await sb.from('perfis').delete().eq('id',p.id);
     if(error)return aviso('Erro: '+error.message);
-    fecharModal();pintarEquipe();aviso('Acesso removido');
+    registrar('Removeu acesso de equipe',p.nome||p.email);
+    await gravar(dados);fecharModal();pintarEquipe();aviso('Acesso removido');
   };
 }
 document.getElementById('b-novo-user').onclick=()=>formUsuario();
+
+/* ============ HISTÓRICO ============ */
+function pintarHistorico(){
+  const log=(dados.log||[]).slice(0,100);
+  const el=document.getElementById('lista-log');
+  el.innerHTML=log.length?`<div class="painel">${log.map(l=>`
+    <div class="item"><div class="corpo">
+      <div class="tit">${esc(l.acao)}${l.detalhe?' · '+esc(l.detalhe):''}</div>
+      <div class="sub"><span class="dono">${esc(l.quem)}</span><span class="tag">${new Date(l.ts).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</span></div>
+    </div></div>`).join('')}</div>`
+    :`<div class="nada"><b>Nada por aqui ainda</b>As ações da equipe vão aparecer neste histórico.</div>`;
+}
 
 /* ============ AGENDA EXTERNA ============ */
 const TIPOS_COMP=['Captação','Reunião','Visita','Gravação','Entrega'];
@@ -1072,6 +1190,7 @@ function ligarComp(raiz){
   raiz.querySelectorAll('[data-ok-comp]').forEach(b=>b.onclick=async()=>{
     const c=dados.compromissos.find(x=>x.id===b.dataset.okComp);
     c.feitoEm=Date.now();c.feitoPor=perfil.nome;
+    registrar('Concluiu compromisso',(c.tipo||'Compromisso')+(c.clienteId?' — '+nomeCli(c.clienteId):''));
     await gravar(dados);redesenhar();
     aviso('Compromisso concluído',async()=>{c.feitoEm=null;await gravar(dados);redesenhar()});
   });
@@ -1142,12 +1261,14 @@ function formCompromisso(c){
     if(!novoC.data)return aviso('Escolha a data');
     if(novo)dados.compromissos.push({id:uid(),...novoC,criadoEm:Date.now(),feitoEm:null});
     else Object.assign(dados.compromissos.find(x=>x.id===c.id),novoC);
+    registrar(novo?'Marcou compromisso':'Editou compromisso',novoC.tipo+(novoC.clienteId?' — '+nomeCli(novoC.clienteId):''));
     await gravar(dados);fecharModal();redesenhar();aviso(novo?'Compromisso marcado':'Compromisso atualizado');
   };
   const ex=document.getElementById('k-excluir');
   if(ex)ex.onclick=async()=>{
     if(!confirm('Excluir este compromisso?'))return;
     dados.compromissos=dados.compromissos.filter(x=>x.id!==c.id);
+    registrar('Excluiu compromisso',(c.tipo||'Compromisso')+(c.clienteId?' — '+nomeCli(c.clienteId):''));
     await gravar(dados);fecharModal();redesenhar();aviso('Compromisso excluído');
   };
 }
@@ -1255,7 +1376,7 @@ function aplicarPermissoes(){
 
 async function abrirSistema(){
   const s=await carregar();
-  if(s&&s.clientes)dados={...dados,...s,pagamentos:s.pagamentos||{},compromissos:s.compromissos||[]};
+  if(s&&s.clientes)dados={...dados,...s,pagamentos:s.pagamentos||{},compromissos:s.compromissos||[],log:s.log||[]};
   else{
     const carteira=[
       ['Victor',1,650],['Micheli Prado',10,850],['Becandy',10,500],['Jaina Bolos',10,1250],
